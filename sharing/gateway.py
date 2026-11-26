@@ -26,7 +26,8 @@ class Gateway(BaseHTTPRequestHandler):
  def do_POST(self):self.proxy()
  def proxy(self):
   parsed=urlsplit(self.path);query=parse_qs(parsed.query)
-  if parsed.path in ['/', '/api/invite'] and hmac.compare_digest(query.get('access',[''])[0],SECRET):
+  if parsed.path in ['/', '/api/invite'] and (parsed.path=='/api/invite' or 'access' in query):
+   if not hmac.compare_digest(query.get('access',[''])[0],SECRET):self.reply(403,'Invitación inválida. Abre el enlace completo.');return
    self.send_response(204 if parsed.path=='/api/invite' else 303);
    if parsed.path=='/':self.send_header('Location','/')
    self.send_header('Set-Cookie',f'look_demo={COOKIE}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800');self.send_header('Cache-Control','no-store');self.send_header('Referrer-Policy','no-referrer');self.send_header('Content-Length','0');self.end_headers();return
@@ -83,3 +84,4 @@ class Gateway(BaseHTTPRequestHandler):
 if __name__=='__main__':
  print('LOOK CLONE STUDIO private gateway ready on 127.0.0.1:8001',flush=True)
  ThreadingHTTPServer(('127.0.0.1',8001),Gateway).serve_forever()
+
