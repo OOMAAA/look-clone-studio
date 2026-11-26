@@ -34,3 +34,11 @@ NVENC solo acelera codificación en un equipo NVIDIA compatible.
 `tests/color_controls.py`: paleta y controles de blancos/negros.
 No se garantiza rendimiento en hardware no probado. El comparador reproduce
 una vista previa por fotogramas, sin audio en tiempo real.
+
+## Historial y publicación automática
+
+Repositorio privado: `peporeyesguzman-wq/look-clone-studio`.
+Proyecto Vercel: `ia-brothers/look-clone-studio-ia-brothers`.
+Los commits de la rama `main` publican la interfaz en producción; los cambios
+al motor Python requieren actualizar y reiniciar el servidor local por separado.
+Las revisiones se conservan como commits para poder consultar o recuperar versiones.
