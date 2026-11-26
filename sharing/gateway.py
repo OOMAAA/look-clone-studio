@@ -18,7 +18,7 @@ class Gateway(BaseHTTPRequestHandler):
  protocol_version='HTTP/1.1'
  def log_message(self,*args): pass
  def reply(self,status,body):
-  data=body.encode();self.send_response(status);self.send_header('Content-Type','text/plain; charset=utf-8');self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers()
+  data=(json.dumps({'detail':body},ensure_ascii=False) if self.path.startswith('/api/') else body).encode('utf-8');self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8' if self.path.startswith('/api/') else 'text/plain; charset=utf-8');self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.send_header('Connection','close');self.end_headers()
   if self.command!='HEAD':self.wfile.write(data)
   self.close_connection=True
  def do_GET(self):self.proxy()

@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
+import {AccessError, createApiClient, readApiJson} from './api-client.js';
 
 const defaults = {exposure:0, temperature:0, tint:0, contrast:0, highlights:0, shadows:0, whites:0, blacks:0, saturation:0, strength:85, sharpen:0, denoise:0, grain:0};
 type Settings = typeof defaults;
@@ -41,6 +42,10 @@ function App() {
  const [jobStatus,setJobStatus]=useState('');
  const [progress,setProgress]=useState(0);
  const [health,setHealth]=useState<any>(null);
+ const [accessRequired,setAccessRequired]=useState(false);
+ const [accessLink,setAccessLink]=useState('');
+ const [accessBusy,setAccessBusy]=useState(false);
+ const [accessMessage,setAccessMessage]=useState('');
  const referenceInput=useRef<HTMLInputElement>(null);
  const targetInput=useRef<HTMLInputElement>(null);
  const presetInput=useRef<HTMLInputElement>(null);
@@ -51,29 +56,49 @@ function App() {
  const duration=target?.video?target.duration:0;
  const report=reference?.report;
 
+ const apiRef=useRef<ReturnType<typeof createApiClient>|null>(null);
+ if(!apiRef.current)apiRef.current=createApiClient({
+  readAccess:()=>{const access=new URL(window.location.href).searchParams.get('access');if(access)return access;try{return sessionStorage.getItem('look-invitation')}catch{return null}},
+  onAccessRequired:()=>{setAccessRequired(true);setPlaying(false);setHealth(null)},
+  onAuthorized:(token:string)=>{
+   try{sessionStorage.setItem('look-invitation',token)}catch{}
+   const url=new URL(window.location.href);url.searchParams.set('access',token);
+   window.history.replaceState(null,'',url.pathname+url.search+url.hash);
+   setAccessRequired(false);
+  }
+ });
+ const api=apiRef.current;
+
  useEffect(()=>{
   let alive=true;
   async function connect(){
-   const url=new URL(window.location.href);const access=url.searchParams.get('access');
-   if(access){
-    const invitation=await fetch('/api/invite?access='+encodeURIComponent(access),{credentials:'same-origin',cache:'no-store'});
-    if(!invitation.ok)throw Error('El enlace de invitación no es válido o el motor está desconectado.');
-    url.searchParams.delete('access');window.history.replaceState(null,'',url.pathname+url.search+url.hash);
-   }
-   const response=await fetch('/api/health',{credentials:'same-origin',cache:'no-store'});
-   if(!response.ok)throw Error(response.status===403?'Acceso privado: abre el enlace completo de invitación.':'El motor local no responde.');
-   const data=await response.json();if(alive)setHealth(data);
+   const access=new URL(window.location.href).searchParams.get('access');
+   if(access)await api.authorize(access);
+   const data=await readApiJson(await api.request('/api/health'));
+   if(alive)setHealth(data);
   }
   connect().catch(e=>{if(alive){setError(true);setStatus(e instanceof Error?e.message:String(e))}});
   return()=>{alive=false;Object.values(frameUrls.current).forEach(u=>{if(u)URL.revokeObjectURL(u)})};
  },[]);
 
+ async function enterInvitation(e:React.FormEvent){
+  e.preventDefault();setAccessBusy(true);setAccessMessage('');
+  try{
+   let token=accessLink.trim();
+   if(token.includes('://'))token=new URL(token).searchParams.get('access')||'';
+   if(!/^[A-Za-z0-9_-]{32,256}$/.test(token))throw Error('Pega el enlace completo que recibiste, incluida su invitación.');
+   await api.authorize(token);
+   const data=await readApiJson(await api.request('/api/health'));setHealth(data);
+   setAccessRequired(false);setAccessLink('');setError(false);setStatus('Acceso confirmado. Ya puedes cargar tu referencia y tu material.');
+  }catch(e){setAccessRequired(true);setAccessMessage(e instanceof AccessError?'La invitación no es válida. Pide al propietario el enlace completo.':e instanceof Error?e.message:String(e))}
+  finally{setAccessBusy(false)}
+ }
+
  async function upload(file:File,kind:'reference'|'target') {
   setPlaying(false);setUploading(true);setError(false);setStatus(`Cargando y analizando ${kind==='reference'?'referencia':'material'}…`);
   try {
    const data=new FormData();data.append('file',file);
-   const r=await fetch('/api/upload',{method:'POST',body:data});const asset=await r.json();
-   if(!r.ok)throw Error(asset.detail||'No se pudo cargar el archivo');
+   const r=await api.request('/api/upload',{method:'POST',body:data});const asset=await readApiJson(r);
    if(kind==='reference'){setReference(asset);setAnalyzed(true);setApplied(false)}
    else {setTarget(asset);setTime(0);setApplied(false);setFrames({original:'',processed:''});setJob('');setJobStatus('')}
    setStatus(asset.video?`${asset.name} · ${asset.duration.toFixed(2)} s · máximo 120 s`:asset.name);
@@ -89,10 +114,10 @@ function App() {
   const timer=setTimeout(async()=>{
    setPreviewBusy(true);
    try {
-    const requests=[fetch(`/api/frame/${target.id}?time=${time}`,{signal:controller.signal})];
-    if(applied)requests.push(fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...settings,reference:reference?.id||'',target:target.id,time}),signal:controller.signal}));
+    const requests=[api.request(`/api/frame/${target.id}?time=${time}`,{signal:controller.signal})];
+    if(applied)requests.push(api.request('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...settings,reference:reference?.id||'',target:target.id,time}),signal:controller.signal}));
     const responses=await Promise.all(requests);
-    for(const r of responses)if(!r.ok){const detail=await r.json();throw Error(detail.detail||'No se pudo generar la vista previa')}
+    for(const r of responses)if(!r.ok)await readApiJson(r)
     const blobs=await Promise.all(responses.map(r=>r.blob()));
     if(controller.signal.aborted||generation!==previewGeneration.current)return;
     const next={original:URL.createObjectURL(blobs[0]),processed:blobs[1]?URL.createObjectURL(blobs[1]):''};
@@ -115,7 +140,7 @@ function App() {
   if(!job||['Listo','Cancelado','Error'].includes(jobStatus))return;
   let alive=true;
   const timer=setInterval(async()=>{
-   try{const r=await fetch('/api/job/'+job);const d=await r.json();if(!r.ok)throw Error(d.detail);if(!alive)return;setProgress(d.progress);setJobStatus(d.status.startsWith('Error')?'Error':d.status);setStatus(d.status==='Listo'?'Exportación lista. Ya puedes descargar el resultado.':`${d.status} · ${d.progress}%`);setError(d.status.startsWith('Error'))}
+   try{const r=await api.request('/api/job/'+job);const d=await readApiJson(r);if(!alive)return;setProgress(d.progress);setJobStatus(d.status.startsWith('Error')?'Error':d.status);setStatus(d.status==='Listo'?'Exportación lista. Ya puedes descargar el resultado.':`${d.status} · ${d.progress}%`);setError(d.status.startsWith('Error'))}
    catch(e){if(alive){setJobStatus('Error');setError(true);setStatus(String(e))}}
   },700);
   return()=>{alive=false;clearInterval(timer)};
@@ -125,8 +150,8 @@ function App() {
   if(!target)return;
   setPlaying(false);setError(false);
   try {
-   const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...settings,strength:applied?settings.strength:0,reference:applied?(reference?.id||''):'',target:target.id,time,resolution,codec})});
-   const d=await r.json();if(!r.ok)throw Error(d.detail||'No se pudo exportar');
+   const r=await api.request('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...settings,strength:applied?settings.strength:0,reference:applied?(reference?.id||''):'',target:target.id,time,resolution,codec})});
+   const d=await readApiJson(r);
    setJob(d.id);setJobStatus('Procesando');setProgress(0);setStatus('Exportando…');
   }catch(e){setError(true);setStatus(e instanceof Error?e.message:String(e))}
  }
@@ -147,6 +172,11 @@ function App() {
  const ticks=[0,.25,.5,.75,1];
 
  return <div className="studio">
+  {accessRequired&&<div className="modal-backdrop access-gate"><section className="dialog" role="dialog" aria-modal="true" aria-label="Acceso a la prueba privada">
+   <h2>ACCESO A LA PRUEBA</h2><p>Esta versión de LOOK CLONE STUDIO es privada. Pega el enlace completo que recibiste por WhatsApp.</p>
+   <form onSubmit={enterInvitation}><label>Enlace de invitación<input autoFocus type="text" value={accessLink} onChange={e=>setAccessLink(e.target.value)} placeholder="https://…/?access=…" autoComplete="off" disabled={accessBusy}/></label><button className="primary" type="submit" disabled={accessBusy||!accessLink.trim()}>{accessBusy?'Conectando…':'Entrar a la app'}</button></form>
+   <p className="has-error" role="alert">{accessMessage}</p><p className="dialog-note">El propietario debe mantener el motor de video encendido.</p>
+  </section></div>}
   <input ref={referenceInput} className="file-input" type="file" aria-label="Cargar referencia de imagen o video" accept=".png,.jpg,.jpeg,.webp,.tif,.tiff,.mp4,.mov,.mkv,.avi,.webm,.mxf" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)upload(f,'reference')}}/>
   <input ref={targetInput} className="file-input" type="file" aria-label="Cargar material de hasta 120 segundos" accept=".png,.jpg,.jpeg,.webp,.tif,.tiff,.mp4,.mov,.mkv,.avi,.webm,.mxf" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)upload(f,'target')}}/>
   <input ref={presetInput} className="file-input" type="file" accept=".json" aria-label="Cargar ajustes JSON" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)loadPreset(f)}}/>
@@ -198,7 +228,7 @@ function App() {
    {modal==='project'&&<><p>Carga una referencia y el material al que quieres aplicar su estética.</p><button className="secondary" disabled={uploading} onClick={()=>referenceInput.current?.click()}>Cargar referencia · Imagen / Video</button><button className="primary" disabled={uploading} onClick={()=>targetInput.current?.click()}>Cargar material · Máximo 120 segundos</button><p className="dialog-note">Las imágenes y los videos se procesan en tu PC.</p></>}
    {modal==='presets'&&<><p>Guarda tus controles para reutilizarlos. La imagen o el video de referencia se carga por separado.</p><button className="primary" onClick={savePreset}>Guardar ajustes JSON</button><button className="secondary" onClick={()=>presetInput.current?.click()}>Cargar ajustes JSON</button></>}
    {modal==='settings'&&<><p>Motor local · Color SDR de 8 bits · Máximo 120 segundos por video.</p><p>El color se procesa en CPU. NVIDIA NVENC acelera la codificación cuando lo seleccionas al exportar.</p><p className="dialog-note">La reproducción del comparador es una vista previa por fotogramas. La exportación conserva el FPS nominal del video.</p></>}
-   {modal==='export'&&<><p>{target?.name}</p>{target?.video&&<><label>Resolución<select value={resolution} disabled={exporting} onChange={e=>setResolution(e.target.value)}><option value="original">Resolución original</option><option value="1080">Full HD · 1920 × 1080</option><option value="4k">4K UHD · 3840 × 2160</option></select></label><label>Formato<select value={codec} disabled={exporting} onChange={e=>setCodec(e.target.value)}><option value="h264">H.264 · CPU</option><option value="nvenc">H.264 · NVIDIA NVENC</option><option value="prores">ProRes HQ · MOV</option></select></label></>}{!target?.video&&<p>Imagen PNG · Resolución original</p>}{!applied&&<p className="dialog-note">El look de referencia todavía no está aplicado. Exportarás con tus ajustes actuales.</p>}{exporting?<><progress max="100" value={progress}/><p>Procesando · {progress}%</p><button className="secondary" onClick={()=>fetch(`/api/job/${job}/cancel`,{method:'POST'})}>Cancelar exportación</button></>:<button className="primary" disabled={uploading} onClick={render}>Exportar {target?.video?'video':'PNG'}</button>}{jobStatus==='Listo'&&<a className="download-result" href={'/api/download/'+job}>Descargar resultado ↗</a>}<p className={error?'dialog-note has-error':'dialog-note'}>{status}</p></>}
+   {modal==='export'&&<><p>{target?.name}</p>{target?.video&&<><label>Resolución<select value={resolution} disabled={exporting} onChange={e=>setResolution(e.target.value)}><option value="original">Resolución original</option><option value="1080">Full HD · 1920 × 1080</option><option value="4k">4K UHD · 3840 × 2160</option></select></label><label>Formato<select value={codec} disabled={exporting} onChange={e=>setCodec(e.target.value)}><option value="h264">H.264 · CPU</option><option value="nvenc">H.264 · NVIDIA NVENC</option><option value="prores">ProRes HQ · MOV</option></select></label></>}{!target?.video&&<p>Imagen PNG · Resolución original</p>}{!applied&&<p className="dialog-note">El look de referencia todavía no está aplicado. Exportarás con tus ajustes actuales.</p>}{exporting?<><progress max="100" value={progress}/><p>Procesando · {progress}%</p><button className="secondary" onClick={()=>api.request(`/api/job/${job}/cancel`,{method:'POST'}).catch(e=>{setError(true);setStatus(String(e))})}>Cancelar exportación</button></>:<button className="primary" disabled={uploading} onClick={render}>Exportar {target?.video?'video':'PNG'}</button>}{jobStatus==='Listo'&&<a className="download-result" href={'/api/download/'+job}>Descargar resultado ↗</a>}<p className={error?'dialog-note has-error':'dialog-note'}>{status}</p></>}
   </section></div>}
  </div>;
 }

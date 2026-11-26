@@ -42,3 +42,13 @@ Proyecto Vercel: `ia-brothers/look-clone-studio-ia-brothers`.
 Los commits de la rama `main` publican la interfaz en producción; los cambios
 al motor Python requieren actualizar y reiniciar el servidor local por separado.
 Las revisiones se conservan como commits para poder consultar o recuperar versiones.
+
+## Enlaces de prueba privados
+
+Compartir el enlace completo con su parámetro `access`. La app conserva esa
+invitación en la dirección y durante la sesión de la pestaña para renovar el
+acceso cuando caduca la cookie. Si se abre una dirección sin acceso, solicita
+pegar el enlace de invitación. Nunca se incluye un token real en este repositorio.
+
+`node --test tests/api_client.test.mjs` verifica acceso, reintentos y errores
+de API, incluyendo respuestas de texto o HTML que no contienen JSON.
