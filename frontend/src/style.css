@@ -165,12 +165,30 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:8px;fon
 .download-result{display:block;text-align:center;color:var(--pvw);border:1px solid #2fe39a66;background:#2fe39a12;padding:12px;border-radius:var(--r-md);font-weight:700;overflow-wrap:anywhere}
 .download-result:hover{background:#2fe39a22}
 
+/* acceso por clave */
+.key-chip{font:600 10px var(--f-mono);letter-spacing:.14em;color:var(--mu);border:1px solid var(--ln);border-radius:var(--r-sm);padding:6px 9px;white-space:nowrap}
+.key-chip.soon{color:var(--ui);border-color:#ffb21f55}
+.gate{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:var(--bg);overflow:hidden}
+.gate-bg{position:absolute;inset:0;opacity:.6;filter:saturate(.9)}
+.gate-bg svg{width:100%;height:100%;display:block}
+.gate-split{position:absolute;inset:0;clip-path:inset(0 0 0 50%)}
+.gate-bg:after{content:"";position:absolute;z-index:2;inset:0 auto 0 50%;width:2px;background:var(--ui);box-shadow:0 0 18px var(--ui)}
+.gate-bg:before{content:"";position:absolute;inset:0;z-index:1;background:radial-gradient(55% 65% at 50% 50%,#0c0d10d9 30%,#0c0d1066 100%)}
+.gate-card{position:relative;z-index:2;width:min(420px,100%);display:grid;gap:12px;background:#13151ae6;backdrop-filter:blur(10px);border:1px solid var(--ln2);border-radius:var(--r-lg);padding:28px;box-shadow:0 30px 80px #000c;animation:rise .4s var(--ease-out)}
+.gate-card .brand{font-size:20px;margin-bottom:2px}
+.gate-lead{color:var(--mu);font-size:13px;line-height:1.55;margin-bottom:10px}
+.gate-input{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--ln);border-radius:var(--r-sm);padding:11px 12px;font-size:12.5px;outline:none;transition:border-color .15s}
+.gate-input:focus{border-color:var(--ui)}
+.gate-check{display:flex;align-items:center;gap:10px;font-size:11px;letter-spacing:.14em;color:var(--mu)}
+.gate-msg{min-height:18px;font-size:12px;color:#ff8a8a;opacity:0;transition:opacity .2s}
+.gate-msg.on{opacity:1}
 @keyframes pulse{50%{opacity:.35}}
 @keyframes fade{from{opacity:0}}
 @keyframes rise{from{opacity:0;transform:translateY(12px) scale(.98)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 @media(max-width:1180px){.workspace{grid-template-columns:230px minmax(0,1fr) 250px}.engine{display:none}}
+@media(max-width:900px){.key-chip{order:2}}
 @media(max-width:900px){
   .app{height:auto;min-height:100vh;grid-template-rows:auto auto 30px}
   .topbar{flex-wrap:wrap;height:auto;padding:10px 12px;gap:10px}

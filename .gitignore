@@ -10,3 +10,6 @@ frontend/dist/
 *.avi
 *.mxf
 *.zip
+claves-privadas/
+*llave-privada*
+claves-entregadas.csv

@@ -5,6 +5,7 @@ import {LookRenderer} from './engine/renderer';
 import {ACCEPT, loadAsset, seek as seekVideo} from './engine/media';
 import {exportImage, exportVideo, outputSize, proResAllowed, type Codec, type Resolution} from './engine/export';
 import {defaults, MAX_DURATION, type Asset, type LookSettings as Settings} from './engine/types';
+import {forget, remaining, save, saved, verify, type Access} from './access';
 
 type View = 'slider' | 'parallel' | 'original' | 'processed';
 const labels: Record<keyof Settings, string> = {exposure:'Exposición',temperature:'Temperatura',tint:'Matiz',contrast:'Contraste',highlights:'Altas luces',shadows:'Sombras',whites:'Blancos',blacks:'Negros',saturation:'Saturación',strength:'Intensidad del look',sharpen:'Nitidez',denoise:'Reducción de ruido',grain:'Grano'};
@@ -29,7 +30,7 @@ function capabilities() {
  return {webgl, webcodecs, cores: navigator.hardwareConcurrency || 0};
 }
 
-function App() {
+function App({access}:{access:Access}) {
  const [reference,setReference]=useState<Asset|null>(null);
  const [target,setTarget]=useState<Asset|null>(null);
  const [settings,setSettings]=useState<Settings>(defaults);
@@ -172,6 +173,7 @@ function App() {
    <div className="brand">LOOK CLONE STUDIO<small>V2</small></div>
    <nav aria-label="Menú principal"><button className="chip" onClick={()=>setModal('project')}>Proyecto</button><button className="chip" onClick={()=>setModal('presets')}>Presets</button><button className="chip" onClick={()=>setModal('settings')}>Ajustes</button></nav>
    <div className="sp"/>
+   <span className={'key-chip'+(access.expires-Date.now()<864e5?' soon':'')} title={'Clave '+access.id+' · vence '+new Date(access.expires).toLocaleString('es-CL')}>CLAVE · {remaining(access.expires-Date.now())}</span>
    <span className={'engine'+(engineOk?'':' warn')}><i className={'dot '+(engineOk?'ok':'warn')}/>{engineOk?'MOTOR LOCAL · GPU':'MOTOR LIMITADO'}</span>
    <button className="btn pri export-top" disabled={!target||uploading} onClick={()=>{setPlaying(false);setModal('export')}}>Exportar <span aria-hidden="true">↗</span></button>
   </header>
@@ -236,4 +238,46 @@ function App() {
   </div></section></div>}
  </div>;
 }
-createRoot(document.getElementById('root')!).render(<App/>);
+
+function Gate() {
+ const [access,setAccess]=useState<Access|null>(null);
+ const [checking,setChecking]=useState(true);
+ const [input,setInput]=useState('');
+ const [message,setMessage]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [,tick]=useState(0);
+ useEffect(()=>{
+  const url=new URL(location.href);const fromUrl=url.searchParams.get('clave');
+  if(fromUrl){url.searchParams.delete('clave');history.replaceState(null,'',url.pathname+url.search+url.hash)}
+  const candidate=fromUrl||saved();
+  if(!candidate){setChecking(false);return}
+  verify(candidate).then(a=>{save(candidate);setAccess(a)}).catch(e=>{forget();setMessage(e instanceof Error?e.message:String(e))}).finally(()=>setChecking(false));
+ },[]);
+ // Al vencer en plena sesión, la app se bloquea.
+ useEffect(()=>{
+  if(!access)return;
+  const t=setInterval(()=>{if(Date.now()>=access.expires){forget();setAccess(null);setMessage('Tu clave venció. Pide una nueva para seguir usando la app.')}else tick(x=>x+1)},30000);
+  return()=>clearInterval(t);
+ },[access]);
+ async function submit(e:React.FormEvent){
+  e.preventDefault();setBusy(true);setMessage('');
+  try{const a=await verify(input);save(input);setAccess(a);setInput('')}
+  catch(err){setMessage(err instanceof Error?err.message:String(err))}
+  finally{setBusy(false)}
+ }
+ if(access)return <App access={access}/>;
+ return <div className="gate">
+  <div className="gate-bg" aria-hidden="true"><Landscape/><div className="gate-split"><Landscape warm/></div></div>
+  <form className="gate-card" onSubmit={submit}>
+   <div className="brand">LOOK CLONE STUDIO<small>V2</small></div>
+   <p className="gate-lead">Clona la estética de una referencia sobre tu material. Todo se procesa en tu equipo.</p>
+   {checking?<p className="mono gate-check"><i className="dot warn busy"/> VERIFICANDO ACCESO…</p>:<>
+    <label className="lab" htmlFor="clave">Clave de acceso<span>válida por 3 días</span></label>
+    <input id="clave" className="gate-input mono" autoFocus autoComplete="off" spellCheck={false} placeholder="LCS-…" value={input} onChange={e=>setInput(e.target.value)} disabled={busy}/>
+    <button className="btn pri" type="submit" disabled={busy||!input.trim()}>{busy?'Verificando…':'Entrar'}</button>
+    <p className={'gate-msg'+(message?' on':'')} role="alert">{message||' '}</p>
+   </>}
+  </form>
+ </div>;
+}
+createRoot(document.getElementById('root')!).render(<Gate/>);
