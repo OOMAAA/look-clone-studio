@@ -1,54 +1,49 @@
 # LOOK CLONE STUDIO
 
 App para transferir la estética de una imagen o video de referencia a otro material.
-Interfaz en español con comparador 16:9, slider, timeline y controles de color y detalle.
-Videos de hasta 120 segundos inclusive; exportación PNG, H.264 y ProRes.
+Interfaz en español con comparador 16:9 (slider, paralelo, original, procesado), timeline,
+LOOK DNA, controles de color y detalle, presets JSON y exportación PNG, H.264 y ProRes HQ.
+Videos de hasta 120 segundos inclusive.
 
-## Publicación
+## Cómo funciona (v2)
 
-Vercel compila `frontend/` y publica su `dist/` a partir de la rama `main`.
-Las rutas `/api/*` se envían al motor local por un túnel HTTPS privado.
-La PC, Python/FFmpeg y el túnel deben permanecer activos para procesar medios.
-Esta versión no funciona independientemente de la PC.
+Todo el proceso corre **en el navegador del equipo que abre la app**. No hay servidor,
+túnel ni backend: los archivos nunca salen del computador del usuario.
 
-La URL del túnel en `vercel.json` es temporal. Si cambia, actualizarla y crear
-un nuevo commit. El token de invitación se comparte por separado y no está
-en el repositorio. `sharing/gateway.py` crea su secreto local al ejecutarse.
-En `sharing/vercel-origins.json` (ignorado por Git), configurar una lista de
-dominios exactos autorizados, por ejemplo el dominio de producción de Vercel.
+| Parte | Dónde corre |
+| --- | --- |
+| Análisis (perfil Lab, LOOK DNA, paleta) | CPU del navegador (`src/engine/analyze.ts`) |
+| Color, transferencia de look, nitidez, ruido, grano | GPU con WebGL2 (`src/engine/renderer.ts`) |
+| Vista previa | Tiempo real con audio, sobre el video del propio navegador |
+| Exportación H.264 + AAC | WebCodecs vía Mediabunny; "GPU" usa NVENC / Quick Sync / AMF si existen |
+| Salida de video | BT.709, rango TV (16–235), 4:2:0, convertido en la GPU |
+| ProRes HQ (MOV, 4:2:2 10 bits) | ffmpeg.wasm, cargado solo cuando se pide (~30 MB, queda en caché) |
+| Entradas AVI / MXF / ProRes / DNx | Proxy H.264 local con ffmpeg.wasm |
+
+El shader replica la matemática del motor Python original (conversión Lab de OpenCV,
+`transform()`, filtro bilateral, GaussianBlur σ 1,2). Diferencia medida contra el original:
+0,07 niveles de 255 en promedio.
+
+Límites del navegador: ProRes HQ se escribe en la memoria de ffmpeg.wasm, así que se bloquea
+cuando el archivo estimado supera ~1,4 GB (≈ 50 s en 1080p). Para eso usa H.264 o Full HD.
+Navegador recomendado: Chrome o Edge actualizados (Firefox no codifica H.264 con WebCodecs
+en todas las plataformas).
 
 ## Desarrollo
 
-Frontend: Node.js, `npm ci --prefix frontend`, `npm run build --prefix frontend`.
-Backend: Python 3.11, entorno virtual y `backend/requirements.lock.txt`.
-Instalar FFmpeg y ffprobe y agregarlos al PATH. `RUN.ps1` admite herramientas
-locales en `.tools`. Ver `README.txt` para comandos de Windows.
+```
+cd frontend
+npm ci
+npm run dev      # http://localhost:5173
+npm run build    # genera frontend/dist (sitio estático)
+```
 
-El repositorio excluye imágenes, videos, proyectos, logs, dependencias y secretos.
-El código conserva los archivos originales y procesa color SDR de 8 bits en CPU.
-NVENC solo acelera codificación en un equipo NVIDIA compatible.
+## Publicación
 
-## Validación
+Cualquier hosting estático sirve (Vercel, GitHub Pages, Netlify). `vercel.json` compila
+`frontend/` y publica `frontend/dist`. Ya no hay que dejar ningún PC encendido.
 
-`tests/smoke.py`: 49 comprobaciones sobre un servidor local y medios sintéticos.
-`tests/color_controls.py`: paleta y controles de blancos/negros.
-No se garantiza rendimiento en hardware no probado. El comparador reproduce
-una vista previa por fotogramas, sin audio en tiempo real.
+## Historial
 
-## Historial y publicación automática
-
-Repositorio privado: `peporeyesguzman-wq/look-clone-studio`.
-Proyecto Vercel: `ia-brothers/look-clone-studio-ia-brothers`.
-Los commits de la rama `main` publican la interfaz en producción; los cambios
-al motor Python requieren actualizar y reiniciar el servidor local por separado.
-Las revisiones se conservan como commits para poder consultar o recuperar versiones.
-
-## Enlaces de prueba privados
-
-Compartir el enlace completo con su parámetro `access`. La app conserva esa
-invitación en la dirección y durante la sesión de la pestaña para renovar el
-acceso cuando caduca la cookie. Si se abre una dirección sin acceso, solicita
-pegar el enlace de invitación. Nunca se incluye un token real en este repositorio.
-
-`node --test tests/api_client.test.mjs` verifica acceso, reintentos y errores
-de API, incluyendo respuestas de texto o HTML que no contienen JSON.
+La v1 (motor FastAPI + OpenCV en un PC, expuesto con túnel de Cloudflare y enlace de
+invitación) queda en el historial de Git.
